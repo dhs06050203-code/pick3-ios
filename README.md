@@ -30,29 +30,19 @@ pick3/
 
 ---
 
-## 1. 백엔드 실행 (Python 퀀트/ML 서버)
+## 1. 완전 무료 24시간 자동 배포 (GitHub Actions + GitHub Pages) — 권장
 
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+Mac을 꺼두거나 밖에서 LTE/5G로 아이폰 앱을 켜도 24시간 동작하도록 **GitHub Actions**가 매일 정해진 시간에 Python 퀀트/ML 엔진을 자동 실행해 JSON 피드를 배포합니다.
 
-# 서버 실행
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-- 헬스체크: `GET http://127.0.0.1:8000/health`
-- 오늘의 Top 3 추천: `GET http://127.0.0.1:8000/api/v1/picks/top3`
-- 백테스트 성과 리포트: `GET http://127.0.0.1:8000/api/v1/performance`
-
-### Walk-Forward 백테스트 & 테스트 실행
-
-```bash
-cd backend
-.venv/bin/pytest -v
-.venv/bin/python -m app.engine.backtest
-```
+- **자동 갱신 스케줄**:
+  - 평일 오후 4:00 (KST) — 국내장 마감 직후
+  - 평일 오전 6:30 (KST) — 미국장 마감 직후
+  - 주말 오전 9:00 (KST) — 코인 시장 업데이트
+- **최초 1회 설정 (GitHub 웹에서 30초)**:
+  1. GitHub 무료 계정은 **Public 저장소**에서 GitHub Pages를 무료로 제공합니다. (저장소 `Settings → General → Danger Zone → Change visibility → Public`, GitHub Pro 계정은 Private 유지 가능)
+  2. 저장소 `Settings → Pages → Build and deployment → Source`를 **GitHub Actions**로 선택합니다.
+  3. 상단 **Actions** 탭 → **Publish Pick3 Daily Quant Recommendations** → **Run workflow**를 한 번 클릭하면 약 1분 뒤 `https://dhs06050203-code.github.io/pick3-ios/api/v1/picks/top3.json` 주소가 열립니다.
+  4. iOS 앱은 기본적으로 이 주소에 자동 연결되어 있습니다!
 
 ---
 
@@ -68,11 +58,24 @@ cd backend
    xcodegen generate
    open Pick3.xcodeproj
    ```
-3. Xcode에서 **Simulator(iPhone 15/16 Pro)** 또는 연결된 실기기를 선택하고 `⌘R`로 빌드/실행합니다.
-   - 시뮬레이터는 기본적으로 `http://127.0.0.1:8000`에 자동 연결됩니다.
-   - 실기기 iPhone에서 테스트할 때는 앱 우측 상단 설정 버튼(⚙️)에서 Mac의 로컬 IP(예: `http://192.168.0.10:8000`)를 입력하면 바로 연동됩니다.
-   - 백엔드가 꺼져 있어도 프리뷰 데모 데이터로 UI를 즉시 체험할 수 있습니다.
+3. Xcode에서 **Simulator** 또는 연결된 **iPhone**을 선택하고 `⌘R`로 빌드/설치합니다.
 
 ---
+
+## 3. (선택) 로컬 Mac에서 실시간 백엔드 서버 직접 실행
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# 서버 실행
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# 테스트 & Walk-Forward 백테스트
+.venv/bin/pytest -v
+.venv/bin/python -m app.engine.backtest
+```
 
 > **면책 고지**: 본 프로젝트는 정량적 데이터 분석 및 머신러닝 기반 투자 의사결정 보조 도구이며, 특정 종목의 매수·매도를 권유하거나 투자 수익을 보장하지 않습니다.

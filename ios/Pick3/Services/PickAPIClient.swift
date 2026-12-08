@@ -21,7 +21,9 @@ enum PickAPIError: LocalizedError {
 }
 
 final class PickAPIClient {
-    static let defaultBaseURL = "http://127.0.0.1:8000"
+    // Default: free 24/7 GitHub Pages static JSON updated automatically by GitHub Actions.
+    // For local Mac FastAPI server testing, override in app Settings to http://127.0.0.1:8000
+    static let defaultBaseURL = "https://dhs06050203-code.github.io/pick3-ios"
     private static let baseURLKey = "pick3_api_base_url"
 
     var baseURLString: String {
@@ -43,16 +45,16 @@ final class PickAPIClient {
     }
 
     func fetchTop3(refresh: Bool = false) async throws -> Top3Response {
-        let suffix = refresh ? "/api/v1/picks/top3?refresh=true" : "/api/v1/picks/top3"
-        return try await request(path: suffix, as: Top3Response.self)
+        let query = refresh ? "?refresh=true&_t=\(Int(Date().timeIntervalSince1970))" : ""
+        return try await request(path: "/api/v1/picks/top3.json" + query, bypassCache: refresh, as: Top3Response.self)
     }
 
     func fetchPerformance(refresh: Bool = false) async throws -> BacktestReport {
-        let suffix = refresh ? "/api/v1/performance?refresh=true" : "/api/v1/performance"
-        return try await request(path: suffix, as: BacktestReport.self)
+        let query = refresh ? "?refresh=true&_t=\(Int(Date().timeIntervalSince1970))" : ""
+        return try await request(path: "/api/v1/performance.json" + query, bypassCache: refresh, as: BacktestReport.self)
     }
 
-    private func request<T: Decodable>(path: String, as type: T.Type) async throws -> T {
+    private func request<T: Decodable>(path: String, bypassCache: Bool, as type: T.Type) async throws -> T {
         let cleanedBase = baseURLString.hasSuffix("/") ? String(baseURLString.dropLast()) : baseURLString
         guard let url = URL(string: cleanedBase + path) else {
             throw PickAPIError.invalidURL
@@ -60,6 +62,9 @@ final class PickAPIClient {
 
         var req = URLRequest(url: url)
         req.timeoutInterval = 30
+        if bypassCache {
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+        }
 
         let data: Data
         let response: URLResponse

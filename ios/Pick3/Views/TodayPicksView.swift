@@ -154,14 +154,14 @@ struct TodayPicksView: View {
             .sheet(isPresented: $viewModel.showSettingsSheet) {
                 NavigationStack {
                     Form {
-                        Section("백엔드 API 서버 주소") {
-                            TextField("http://127.0.0.1:8000", text: $editingURL)
+                        Section("데이터 피드 / API 서버 주소") {
+                            TextField("https://dhs06050203-code.github.io/pick3-ios", text: $editingURL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
                         }
                         Section {
-                            Text("Mac 시뮬레이터에서는 http://127.0.0.1:8000 을 사용하고, 실기기 iPhone에서는 같은 Wi-Fi의 Mac IP(예: http://192.168.0.10:8000)를 입력하세요.")
+                            Text("기본값은 GitHub Actions가 매일 자동 갱신하는 무료 24시간 GitHub Pages 피드입니다. Mac 로컬 백엔드로 실시간 테스트할 때만 http://127.0.0.1:8000 또는 Mac IP를 입력하세요.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

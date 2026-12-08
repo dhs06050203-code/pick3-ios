@@ -151,7 +151,7 @@ def test_fastapi_endpoints_contract(synthetic_provider: SyntheticMarketDataProvi
     assert r_health.status_code == 200
     assert r_health.json()["status"] == "ok"
 
-    r_top3 = client.get("/api/v1/picks/top3")
+    r_top3 = client.get("/api/v1/picks/top3.json")
     assert r_top3.status_code == 200
     body = r_top3.json()
     assert len(body["picks"]) == 3
@@ -160,3 +160,21 @@ def test_fastapi_endpoints_contract(synthetic_provider: SyntheticMarketDataProvi
     assert "holding_period_label" in body["picks"][0]
     assert "target_sell_price" in body["picks"][0]
     assert "sell_timing_summary" in body["picks"][0]
+
+
+def test_static_publisher_generates_pages_bundle(
+    tmp_path,
+    synthetic_provider: SyntheticMarketDataProvider,
+) -> None:
+    import json
+    from app.engine.publish import publish_static_site
+
+    paths = publish_static_site(tmp_path, provider=synthetic_provider)
+    assert paths["top3"].exists()
+    assert paths["performance"].exists()
+    assert paths["index"].exists()
+
+    top3_json = json.loads(paths["top3"].read_text(encoding="utf-8"))
+    perf_json = json.loads(paths["performance"].read_text(encoding="utf-8"))
+    assert len(top3_json["picks"]) == 3
+    assert perf_json["total_trades"] > 0

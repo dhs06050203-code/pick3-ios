@@ -48,6 +48,7 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/v1/picks/top3", response_model=Top3Response)
+@app.get("/api/v1/picks/top3.json", response_model=Top3Response)
 def get_top3_picks(refresh: bool = Query(default=False, description="캐시를 무시하고 즉시 재계산")) -> Top3Response:
     now = time.time()
     if (
@@ -68,6 +69,7 @@ def get_top3_picks(refresh: bool = Query(default=False, description="캐시를 �
 
 
 @app.get("/api/v1/performance", response_model=BacktestReport)
+@app.get("/api/v1/performance.json", response_model=BacktestReport)
 def get_performance(refresh: bool = Query(default=False, description="백테스트 즉시 재실행")) -> BacktestReport:
     now = time.time()
     # Cache backtest report for 6 hours
