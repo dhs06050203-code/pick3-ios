@@ -150,20 +150,27 @@ class YFinanceMarketDataProvider(MarketDataProvider):
                     auto_adjust=True,
                     progress=False,
                     threads=True,
+                    timeout=6,
                 )
             except Exception as exc:
                 logger.warning("yfinance batch download failed for chunk %s: %s", chunk[:3], exc)
+                if i == 0:
+                    break
                 continue
 
             if raw is None or raw.empty:
+                if i == 0:
+                    break
                 continue
 
+            added_in_chunk = 0
             if len(chunk) == 1:
                 t = chunk[0]
                 norm = _normalize_ohlcv(raw)
                 if not norm.empty:
                     result[t] = norm
                     self._save_cache(t, norm)
+                    added_in_chunk += 1
             else:
                 top_levels = set(raw.columns.get_level_values(0)) if isinstance(raw.columns, pd.MultiIndex) else set()
                 for t in chunk:
@@ -174,6 +181,10 @@ class YFinanceMarketDataProvider(MarketDataProvider):
                     if not norm.empty:
                         result[t] = norm
                         self._save_cache(t, norm)
+                        added_in_chunk += 1
+
+            if i == 0 and added_in_chunk == 0:
+                break
 
         return result
 
