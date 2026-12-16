@@ -132,9 +132,24 @@ class EngineConfig:
     ml_weight: float = 0.60
     factor_weight: float = 0.40
     # Risk-Reward & diversification constraints
+    picks_per_asset_class: int = 3
     min_risk_reward_ratio: float = 1.80
     max_pairwise_correlation: float = 0.80
     correlation_lookback: int = 60
+    # Entry timing / Cash-hold gate thresholds
+    min_buy_expected_return: float = 0.015
+    min_buy_expected_sharpe: float = 0.35
+    min_buy_win_probability: float = 0.52
+    min_buy_conviction: float = 58.0
+    # Stricter thresholds & cash reservation during HIGH_VOL_BEAR regimes
+    bear_min_buy_expected_sharpe: float = 0.75
+    bear_min_buy_win_probability: float = 0.56
+    bear_min_buy_conviction: float = 65.0
+    bear_max_buys: int = 2
+    severe_bear_trend_threshold: float = -0.30
+    severe_bear_vol_pct_threshold: float = 70.0
+    extreme_bear_trend_threshold: float = -0.50
+    extreme_bear_vol_pct_threshold: float = 80.0
     # Minimum history bars required for feature + walk-forward training
     min_history_bars: int = 260
     # Transaction cost (round-trip fee + slippage) for backtesting

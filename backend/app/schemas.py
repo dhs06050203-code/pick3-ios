@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import Enum
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,11 @@ class MarketRegime(str, Enum):
     BULL_TREND = "BULL_TREND"
     SIDEWAYS = "SIDEWAYS"
     HIGH_VOL_BEAR = "HIGH_VOL_BEAR"
+
+
+class PickAction(str, Enum):
+    BUY = "BUY"
+    HOLD_CASH = "HOLD_CASH"
 
 
 class MarketRegimeInfo(BaseModel):
@@ -35,8 +40,25 @@ class FactorBreakdown(BaseModel):
     ml_prediction: float = Field(..., ge=0.0, le=100.0)
 
 
+class TimingSignals(BaseModel):
+    wyckoff_phase: str
+    wyckoff_event: str
+    wyckoff_label_kr: str
+    wyckoff_bias: str  # BULLISH | BEARISH | NEUTRAL
+    harmonic_pattern: str
+    harmonic_direction: str  # BULLISH | BEARISH | NEUTRAL
+    harmonic_label_kr: str
+    harmonic_match_quality: float = Field(default=0.0, ge=0.0, le=100.0)
+    harmonic_prz_low: Optional[float] = None
+    harmonic_prz_high: Optional[float] = None
+    timing_score: float = Field(default=0.0, ge=-1.0, le=1.0)
+    summary_kr: str
+
+
 class PickRecommendation(BaseModel):
     rank: int = Field(..., ge=1, le=3)
+    action: PickAction = Field(default=PickAction.BUY)
+    allocation_pct: float = Field(default=33.3, ge=0.0, le=100.0)
     ticker: str
     display_symbol: str
     name: str
@@ -76,6 +98,17 @@ class PickRecommendation(BaseModel):
     regime: MarketRegime
     rationale_points: List[str]
     factor_breakdown: FactorBreakdown
+    timing_signals: Optional[TimingSignals] = None
+
+
+class AssetClassPicks(BaseModel):
+    asset_class: AssetClass
+    regime: MarketRegimeInfo
+    buy_count: int = Field(..., ge=0, le=3)
+    cash_allocation_pct: float = Field(..., ge=0.0, le=100.0)
+    stance_label_kr: str
+    stance_summary: str
+    picks: List[PickRecommendation] = Field(..., min_length=1, max_length=3)
 
 
 class Top3Response(BaseModel):
@@ -83,7 +116,8 @@ class Top3Response(BaseModel):
     as_of_date: date
     data_source: str
     market_regimes: List[MarketRegimeInfo]
-    picks: List[PickRecommendation] = Field(..., min_length=3, max_length=3)
+    picks: List[PickRecommendation] = Field(..., min_length=1, max_length=3)
+    asset_class_picks: List[AssetClassPicks] = Field(default_factory=list)
     disclaimer: str = (
         "본 추천은 과거 시장 데이터와 정량적 ML/팩터 모델을 기반으로 산출된 참고 정보이며, "
         "투자 수익을 보장하지 않습니다. 모든 투자 판단과 책임은 투자자 본인에게 있습니다."

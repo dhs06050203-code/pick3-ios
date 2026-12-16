@@ -13,10 +13,11 @@ from app.config import BENCHMARK_TICKERS, DEFAULT_CONFIG, AssetClass
 from app.data.provider import SyntheticMarketDataProvider, get_all_required_tickers
 from app.engine.backtest import run_walk_forward_backtest
 from app.engine.features import FEATURE_COLUMNS, compute_features
+from app.engine.patterns import analyze_harmonic, analyze_timing_patterns, analyze_wyckoff
 from app.engine.regime import detect_regime
 from app.engine.selector import Top3Selector
 from app.main import _cache, app
-from app.schemas import MarketRegime
+from app.schemas import MarketRegime, PickAction
 
 
 @pytest.fixture(scope="module")
@@ -81,29 +82,150 @@ def test_regime_detection_distinguishes_bull_and_bear() -> None:
     assert bear_info.trend_score < 0.0
 
 
-def test_top3_selector_produces_exact_three_valid_picks(
+def test_top3_selector_produces_per_asset_class_picks_and_valid_plans(
     synthetic_provider: SyntheticMarketDataProvider,
     synthetic_data: dict[str, pd.DataFrame],
 ) -> None:
     selector = Top3Selector(provider=synthetic_provider)
     resp = selector.generate_top3_from_data(synthetic_data, data_source=synthetic_provider.source_name)
 
-    assert len(resp.picks) == 3
+    assert 1 <= len(resp.picks) <= 3
     assert len(resp.market_regimes) == 3
-    assert len({p.ticker for p in resp.picks}) == 3
+    assert len(resp.asset_class_picks) == 3
+    assert [s.asset_class for s in resp.asset_class_picks] == [
+        AssetClass.KR_STOCK,
+        AssetClass.US_STOCK,
+        AssetClass.CRYPTO,
+    ]
 
-    for expected_rank, pick in enumerate(resp.picks, start=1):
-        assert pick.rank == expected_rank
-        assert pick.stop_loss_price < pick.buy_price <= pick.current_price
-        assert pick.buy_price < pick.target_sell_price
-        assert pick.buy_zone_low <= pick.buy_price <= pick.buy_zone_high
-        assert pick.risk_reward_ratio >= DEFAULT_CONFIG.min_risk_reward_ratio - 0.05
-        assert pick.expected_return_pct > 0
-        assert pick.stop_loss_pct < 0
-        assert 0.0 <= pick.conviction_score <= 100.0
-        assert pick.holding_days_min < pick.holding_days_max
-        assert pick.target_sell_date > resp.as_of_date
-        assert len(pick.rationale_points) == 3
+    for section in resp.asset_class_picks:
+        assert 1 <= len(section.picks) <= 3
+        total_alloc = sum(p.allocation_pct for p in section.picks)
+        assert 99.0 <= total_alloc <= 101.0
+
+        buy_picks = [p for p in section.picks if p.action == PickAction.BUY]
+        cash_picks = [p for p in section.picks if p.action == PickAction.HOLD_CASH]
+        assert len(buy_picks) == section.buy_count
+        assert len(cash_picks) == (0 if section.buy_count == 3 else 1)
+        assert len({p.ticker for p in buy_picks}) == len(buy_picks)
+
+        for expected_rank, pick in enumerate(section.picks, start=1):
+            assert pick.rank == expected_rank
+            assert pick.asset_class == section.asset_class
+            assert 0.0 <= pick.conviction_score <= 100.0
+            assert len(pick.rationale_points) == 3
+            assert pick.timing_signals is not None
+            assert pick.timing_signals.wyckoff_label_kr
+            if pick.action == PickAction.BUY:
+                assert pick.stop_loss_price < pick.buy_price <= pick.current_price
+                assert pick.buy_price < pick.target_sell_price
+                assert pick.buy_zone_low <= pick.buy_price <= pick.buy_zone_high
+                assert pick.risk_reward_ratio >= DEFAULT_CONFIG.min_risk_reward_ratio - 0.05
+                assert pick.expected_return_pct > 0
+                assert pick.stop_loss_pct < 0
+                assert pick.holding_days_min < pick.holding_days_max
+                assert pick.target_sell_date > resp.as_of_date
+            else:
+                assert pick.display_symbol == "CASH"
+                assert section.cash_allocation_pct > 0.0
+
+
+def test_bear_market_triggers_cash_hold_option(
+    synthetic_provider: SyntheticMarketDataProvider,
+    synthetic_data: dict[str, pd.DataFrame],
+) -> None:
+    """When an asset class benchmark is in a severe high-vol downtrend, cash-hold must be recommended."""
+    stressed_data = {k: v.copy() for k, v in synthetic_data.items()}
+
+    # Crash the CRYPTO benchmark (BTC-USD) with high volatility to trigger HIGH_VOL_BEAR
+    btc = stressed_data["BTC-USD"].copy()
+    rng = np.random.default_rng(99)
+    n = len(btc)
+    crash_rets = np.linspace(-0.001, -0.012, n) + rng.normal(0.0, 0.04, n)
+    crash_close = 100000.0 * np.exp(np.cumsum(crash_rets))
+    btc["Close"] = crash_close
+    btc["Open"] = crash_close * 1.005
+    btc["High"] = crash_close * 1.03
+    btc["Low"] = crash_close * 0.97
+    stressed_data["BTC-USD"] = btc
+
+    selector = Top3Selector(provider=synthetic_provider)
+    resp = selector.generate_top3_from_data(stressed_data, data_source=synthetic_provider.source_name)
+
+    crypto_section = next(s for s in resp.asset_class_picks if s.asset_class == AssetClass.CRYPTO)
+    assert crypto_section.regime.regime == MarketRegime.HIGH_VOL_BEAR
+    assert crypto_section.cash_allocation_pct >= 33.0
+    assert any(p.action == PickAction.HOLD_CASH for p in crypto_section.picks)
+
+
+def test_wyckoff_detects_spring_and_utad() -> None:
+    dates = pd.bdate_range(end="2026-12-16", periods=80)
+
+    # 1. Wyckoff Spring: range 100..112, dip below 100 on bar -2, strong reclaim to 103.5 on bar -1
+    base_close = np.full(80, 105.0)
+    base_high = np.full(80, 110.0)
+    base_low = np.full(80, 100.5)
+    base_vol = np.full(80, 1_000_000.0)
+    base_low[-3] = 97.5
+    base_close[-3] = 99.0
+    base_high[-1] = 104.5
+    base_low[-1] = 100.0
+    base_close[-1] = 104.0
+    base_vol[-1] = 1_800_000.0
+
+    spring_df = pd.DataFrame(
+        {"Open": base_close, "High": base_high, "Low": base_low, "Close": base_close, "Volume": base_vol},
+        index=dates,
+    )
+    sig_spring = analyze_wyckoff(spring_df)
+    assert sig_spring.event == "SPRING"
+    assert sig_spring.bias == "BULLISH"
+    assert sig_spring.timing_score > 0.8
+
+    # 2. Wyckoff UTAD: prior uptrend into range 100..112, poke above 112 on bar -2, fail back below 110 on bar -1
+    utad_close = np.linspace(85.0, 108.0, 80)
+    utad_high = utad_close + 2.5
+    utad_low = utad_close - 2.5
+    utad_high[-2] = float(np.quantile(utad_high[-65:-5], 0.92)) * 1.03
+    utad_close[-1] = float(np.quantile(utad_high[-65:-5], 0.92)) * 0.985
+    utad_high[-1] = utad_close[-1] + 3.0
+    utad_low[-1] = utad_close[-1] - 0.5
+    utad_df = pd.DataFrame(
+        {"Open": utad_close, "High": utad_high, "Low": utad_low, "Close": utad_close, "Volume": base_vol},
+        index=dates,
+    )
+    combined_utad = analyze_timing_patterns(utad_df)
+    assert combined_utad.wyckoff.event == "UTAD"
+    assert combined_utad.blocks_buy is True
+
+
+def test_harmonic_detects_bullish_gartley_prz() -> None:
+    """Construct a textbook Bullish Gartley X(100)->A(140)->B(115.3)->C(130)->D(108.6) and verify detection."""
+    dates = pd.bdate_range(end="2026-12-16", periods=95)
+    # Piecewise linear XABCD segments
+    segs = [
+        np.linspace(110.0, 100.0, 15, endpoint=False),   # lead-in to X=100
+        np.linspace(100.0, 140.0, 20, endpoint=False),   # X -> A=140 (XA=40)
+        np.linspace(140.0, 115.3, 20, endpoint=False),   # A -> B=115.3 (AB/XA=0.618)
+        np.linspace(115.3, 130.0, 20, endpoint=False),   # B -> C=130.0 (BC/AB=0.595)
+        np.linspace(130.0, 108.6, 20),                   # C -> D=108.6 (AD/XA=0.785)
+    ]
+    close = np.concatenate(segs)
+    df = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close * 1.006,
+            "Low": close * 0.994,
+            "Close": close,
+            "Volume": np.full(len(close), 1_000_000.0),
+        },
+        index=dates,
+    )
+    harm = analyze_harmonic(df)
+    assert harm.pattern == "GARTLEY"
+    assert harm.direction == "BULLISH"
+    assert harm.prz_low is not None and harm.prz_high is not None
+    assert harm.timing_score > 0.4
 
 
 def test_correlation_diversification_blocks_identical_clones(
@@ -154,8 +276,11 @@ def test_fastapi_endpoints_contract(synthetic_provider: SyntheticMarketDataProvi
     r_top3 = client.get("/api/v1/picks/top3.json")
     assert r_top3.status_code == 200
     body = r_top3.json()
-    assert len(body["picks"]) == 3
+    assert 1 <= len(body["picks"]) <= 3
+    assert len(body["asset_class_picks"]) == 3
     assert body["picks"][0]["rank"] == 1
+    assert "action" in body["picks"][0]
+    assert "allocation_pct" in body["picks"][0]
     assert "buy_price" in body["picks"][0]
     assert "holding_period_label" in body["picks"][0]
     assert "target_sell_price" in body["picks"][0]
@@ -176,5 +301,6 @@ def test_static_publisher_generates_pages_bundle(
 
     top3_json = json.loads(paths["top3"].read_text(encoding="utf-8"))
     perf_json = json.loads(paths["performance"].read_text(encoding="utf-8"))
-    assert len(top3_json["picks"]) == 3
+    assert 1 <= len(top3_json["picks"]) <= 3
+    assert len(top3_json["asset_class_picks"]) == 3
     assert perf_json["total_trades"] > 0

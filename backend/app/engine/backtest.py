@@ -12,7 +12,7 @@ import pandas as pd
 from app.config import DEFAULT_CONFIG, AssetClass, EngineConfig
 from app.data.provider import MarketDataProvider, ResilientMarketDataProvider, get_all_required_tickers
 from app.engine.selector import Top3Selector
-from app.schemas import AssetClassPerformance, BacktestReport
+from app.schemas import AssetClassPerformance, BacktestReport, PickAction
 
 
 @dataclass
@@ -144,7 +144,17 @@ def run_walk_forward_backtest(
             continue
 
         period_rets: List[float] = []
-        for pick in top3.picks:
+        all_section_picks = (
+            [p for sec in top3.asset_class_picks for p in sec.picks]
+            if top3.asset_class_picks
+            else top3.picks
+        )
+        for pick in all_section_picks:
+            if pick.action == PickAction.HOLD_CASH:
+                # Holding cash preserves capital (0% return) for its allocated slots
+                cash_slots = max(1, int(round(pick.allocation_pct / 33.3)))
+                period_rets.extend([0.0] * cash_slots)
+                continue
             full_df = full_data.get(pick.ticker)
             if full_df is None:
                 continue

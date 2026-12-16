@@ -1,8 +1,27 @@
 import SwiftUI
 
+private enum MarketFilter: String, CaseIterable, Identifiable {
+    case all = "전체"
+    case krStock = "국내주식"
+    case usStock = "미국주식"
+    case crypto = "코인"
+
+    var id: String { rawValue }
+
+    var assetClass: AssetClass? {
+        switch self {
+        case .all: return nil
+        case .krStock: return .krStock
+        case .usStock: return .usStock
+        case .crypto: return .crypto
+        }
+    }
+}
+
 struct TodayPicksView: View {
     @State private var viewModel = PicksViewModel()
     @State private var editingURL = ""
+    @State private var selectedFilter: MarketFilter = .all
 
     var body: some View {
         NavigationStack {
@@ -30,38 +49,75 @@ struct TodayPicksView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Text("국내 · 미국 · 코인 통합 Top 3")
+                                Text("국내 3 · 미국 3 · 코인 3 (+현금보유)")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.secondary)
                             }
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(data.marketRegimes) { regime in
-                                        HStack(spacing: 5) {
-                                            Image(systemName: regime.regime.iconName)
-                                                .font(.caption2)
-                                                .foregroundStyle(regime.regime.tintColor)
-                                            Text("\(regime.assetClass.labelKR) \(regime.labelKR)")
-                                                .font(.caption2.weight(.semibold))
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
-                                    }
+                            Picker("시장 선택", selection: $selectedFilter) {
+                                ForEach(MarketFilter.allCases) { filter in
+                                    Text(filter.rawValue).tag(filter)
                                 }
                             }
+                            .pickerStyle(.segmented)
                         }
 
-                        // Exactly 3 High-Conviction Pick Cards
-                        VStack(spacing: 14) {
-                            ForEach(data.picks) { pick in
-                                Button {
-                                    viewModel.selectedPick = pick
-                                } label: {
-                                    PickCardView(pick: pick)
+                        // Per-Asset-Class 3-Slot Sections (BUY + Cash Hold)
+                        let visibleSections = filteredSections(from: data)
+                        VStack(spacing: 22) {
+                            ForEach(visibleSections) { section in
+                                VStack(alignment: .leading, spacing: 12) {
+                                    // Market Section Header
+                                    HStack(alignment: .center, spacing: 8) {
+                                        Circle()
+                                            .fill(section.assetClass.badgeColor)
+                                            .frame(width: 9, height: 9)
+                                        Text(section.assetClass.labelKR)
+                                            .font(.headline.weight(.bold))
+
+                                        HStack(spacing: 4) {
+                                            Image(systemName: section.regime.regime.iconName)
+                                                .font(.caption2)
+                                                .foregroundStyle(section.regime.regime.tintColor)
+                                            Text(section.regime.labelKR)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+
+                                        Spacer()
+
+                                        Text(section.stanceLabelKR)
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(section.cashAllocationPct > 0 ? .indigo : .green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                (section.cashAllocationPct > 0 ? Color.indigo : Color.green).opacity(0.13),
+                                                in: Capsule()
+                                            )
+                                    }
+
+                                    if section.cashAllocationPct > 0 && !section.stanceSummary.isEmpty {
+                                        Text(section.stanceSummary)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 2)
+                                    }
+
+                                    VStack(spacing: 12) {
+                                        ForEach(section.picks) { pick in
+                                            Button {
+                                                viewModel.selectedPick = pick
+                                            } label: {
+                                                PickCardView(pick: pick)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
 
@@ -184,6 +240,13 @@ struct TodayPicksView: View {
                 .presentationDetents([.medium])
             }
         }
+    }
+
+    private func filteredSections(from data: Top3Response) -> [AssetClassPicks] {
+        guard let targetClass = selectedFilter.assetClass else {
+            return data.assetClassPicks
+        }
+        return data.assetClassPicks.filter { $0.assetClass == targetClass }
     }
 }
 

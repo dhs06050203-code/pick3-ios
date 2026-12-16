@@ -28,13 +28,20 @@ targets:
           UIColorName: ""
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pick3.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.yh.pick3.app
+        DEVELOPMENT_TEAM: 5MK22W83P9
         INFOPLIST_KEY_CFBundleDisplayName: Pick3
         GENERATE_INFOPLIST_FILE: false
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   Pick3Tests:
@@ -46,5 +53,6 @@ targets:
       - target: Pick3
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pick3.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.yh.pick3.tests
+        DEVELOPMENT_TEAM: 5MK22W83P9
         GENERATE_INFOPLIST_FILE: true

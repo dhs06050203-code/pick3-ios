@@ -11,6 +11,7 @@ import pandas as pd
 
 from app.config import DEFAULT_CONFIG, AssetClass, EngineConfig
 from app.engine.model import AssetScoreResult
+from app.engine.patterns import CombinedTimingAnalysis
 from app.engine.regime import get_regime_profile
 from app.schemas import MarketRegime
 
@@ -81,6 +82,7 @@ def build_trade_plan(
     regime: MarketRegime,
     as_of: date,
     config: EngineConfig = DEFAULT_CONFIG,
+    timing: Optional[CombinedTimingAnalysis] = None,
 ) -> Optional[TradePlan]:
     """Compute Triple-Barrier buy price, holding period, target sell, and stop-loss.
 
@@ -100,7 +102,23 @@ def build_trade_plan(
     anchor = min(current_price, max(vwap_20, support_20))
     # If asset is slightly overheated (RSI > 0.62), ask for a deeper pullback; otherwise enter near spot
     pullback_atr_mult = 0.40 if rsi > 0.62 else 0.22
+    if timing is not None and timing.wyckoff.event in {"SPRING", "LPS"}:
+        # High-conviction Wyckoff reversal/retest: slightly tighter pullback so limit fills cleanly
+        pullback_atr_mult = min(pullback_atr_mult, 0.18)
+
     raw_buy = min(current_price * 0.996, max(anchor, current_price - pullback_atr_mult * atr))
+
+    # Align entry price toward Bullish Harmonic PRZ when PRZ sits just below current price
+    if (
+        timing is not None
+        and timing.harmonic.direction == "BULLISH"
+        and timing.harmonic.prz_low is not None
+        and timing.harmonic.prz_high is not None
+    ):
+        prz_mid = 0.5 * (timing.harmonic.prz_low + timing.harmonic.prz_high)
+        if current_price * 0.965 <= prz_mid <= current_price:
+            raw_buy = 0.55 * raw_buy + 0.45 * prz_mid
+
     # Cap max discount so limit order remains realistically fillable within 1–2 sessions
     max_discount = 0.032 if score.asset_class == AssetClass.CRYPTO else 0.022
     raw_buy = max(raw_buy, current_price * (1.0 - max_discount))
